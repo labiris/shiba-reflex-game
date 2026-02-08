@@ -1,0 +1,407 @@
+<!DOCTYPE html>
+<html lang="ja">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport"
+        content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+    <title>shiba-reflex-game (柴犬ハイタッチ！)</title>
+    <style>
+        /* Base Styles */
+        :root {
+            --bg-color: #f0f4f8;
+            --text-color: #333;
+            --accent-color: #4a90e2;
+            --danger-color: #e74c3c;
+            --guide-color: rgba(0, 0, 0, 0.05);
+            --guide-color-active: rgba(0, 0, 255, 0.1);
+        }
+
+        body {
+            margin: 0;
+            padding: 0;
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+            background-color: var(--bg-color);
+            color: var(--text-color);
+            overflow: hidden;
+            user-select: none;
+            -webkit-user-select: none;
+            touch-action: manipulation;
+            height: 100vh;
+            height: 100dvh;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+        }
+
+        #gameContainer {
+            text-align: center;
+            width: 100%;
+            max-width: 600px;
+            height: 100%;
+            max-height: 800px;
+            padding: 20px;
+            box-sizing: border-box;
+            display: flex;
+            flex-direction: column;
+            justify-content: space-between;
+            position: relative;
+            z-index: 10;
+            pointer-events: none;
+        }
+
+        #controls button {
+            pointer-events: auto;
+        }
+
+        #header {
+            font-size: 2rem;
+            font-weight: bold;
+            margin-top: 20px;
+        }
+
+        #mainDisplay {
+            flex-grow: 1;
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            min-height: 200px;
+        }
+
+        /* Emoji container replaces img */
+        #gomachan-emoji {
+            font-size: 8rem;
+            margin-bottom: 20px;
+            line-height: 1;
+        }
+
+        #status {
+            font-size: 2.5rem;
+            font-weight: bold;
+            color: var(--accent-color);
+            text-transform: uppercase;
+        }
+
+        #controls {
+            margin-bottom: 20px;
+        }
+
+        button {
+            background-color: var(--accent-color);
+            color: white;
+            border: none;
+            padding: 15px 32px;
+            text-align: center;
+            text-decoration: none;
+            display: inline-block;
+            font-size: 1.5rem;
+            margin: 4px 2px;
+            cursor: pointer;
+            border-radius: 8px;
+            box-shadow: 0 4px 6px rgba(0, 0, 0, 0.1);
+            transition: background-color 0.1s;
+        }
+
+        button:active {
+            background-color: #357abd;
+            transform: translateY(2px);
+        }
+
+        #retryBtn {
+            background-color: var(--danger-color);
+        }
+
+        #instructions {
+            font-size: 1rem;
+            color: #666;
+            margin-bottom: 20px;
+        }
+
+        #tapLeft,
+        #tapRight {
+            position: fixed;
+            top: 0;
+            height: 100vh;
+            height: 100dvh;
+            width: 50vw;
+            z-index: 1;
+            touch-action: none;
+            user-select: none;
+            -webkit-user-select: none;
+        }
+
+        #tapLeft {
+            left: 0;
+            background-color: transparent;
+        }
+
+        #tapRight {
+            right: 0;
+            background-color: transparent;
+        }
+
+        .zones-active #tapLeft,
+        .zones-active #tapRight {
+            background-color: var(--guide-color);
+        }
+
+        .zones-active #tapLeft:active,
+        .zones-active #tapRight:active {
+            background-color: var(--guide-color-active);
+        }
+
+        @media (min-width: 768px) {
+            .mobile-hint {
+                display: none;
+            }
+
+            .desktop-hint {
+                display: block;
+            }
+        }
+
+        @media (max-width: 767px) {
+            .mobile-hint {
+                display: block;
+            }
+
+            .desktop-hint {
+                display: none;
+            }
+
+            #status {
+                font-size: 2rem;
+            }
+
+            #header {
+                font-size: 1.5rem;
+            }
+        }
+    </style>
+</head>
+
+<body>
+
+    <!-- Transparent Tap Zones (Overlays) -->
+    <div id="tapLeft"></div>
+    <div id="tapRight"></div>
+
+    <div id="gameContainer">
+        <div id="header">
+            Score: <span id="score">0</span>
+        </div>
+
+        <div id="mainDisplay">
+            <!-- Emoji replaces img -->
+            <div id="gomachan-emoji">🐕</div>
+            <div id="status">TAP START</div>
+        </div>
+
+        <div id="controls">
+            <button id="startBtn">START</button>
+            <button id="retryBtn" style="display:none;">RETRY</button>
+        </div>
+
+        <div id="instructions">
+            <p class="desktop-hint">Press <b>A</b> (Left) / <b>L</b> (Right)</p>
+            <p class="mobile-hint"><b>High Five</b> the RAISED Hand!</p>
+            <p style="font-size: 0.8rem; margin-top: 5px; opacity: 0.8;">(指示された方向をタップ！)</p>
+        </div>
+    </div>
+
+    <script>
+        const STATE = {
+            READY: 'READY',
+            WAITING: 'WAITING',
+            PROMPT: 'PROMPT',
+            GAMEOVER: 'GAMEOVER'
+        };
+
+        const UI = {
+            score: document.getElementById('score'),
+            status: document.getElementById('status'),
+            gomachanEmoji: document.getElementById('gomachan-emoji'),
+            startBtn: document.getElementById('startBtn'),
+            retryBtn: document.getElementById('retryBtn'),
+            tapLeft: document.getElementById('tapLeft'),
+            tapRight: document.getElementById('tapRight'),
+            body: document.body
+        };
+
+        // Emoji Assets (Portable!)
+        const ASSETS = {
+            idle: '🐕',
+            left: '👈🐕',
+            right: '🐕👉',
+            angry: '🐕💢'
+        };
+
+        let currentState = STATE.READY;
+        let score = 0;
+        let promptDirection = null; // 'left' or 'right'
+        let timer_wait = null;
+        let timer_prompt = null;
+
+        function init() {
+            UI.startBtn.addEventListener('click', startGame);
+            UI.retryBtn.addEventListener('click', startGame);
+
+            // Input Handling
+            document.addEventListener('keydown', handleKeyInput);
+
+            // Touch Handling (use pointerdown for speed)
+            UI.tapLeft.addEventListener('pointerdown', (e) => {
+                e.preventDefault();
+                handleInput('left');
+            });
+            UI.tapRight.addEventListener('pointerdown', (e) => {
+                e.preventDefault();
+                handleInput('right');
+            });
+
+            // Disable default context menu
+            window.addEventListener('contextmenu', e => e.preventDefault());
+
+            setZonesActive(false);
+            updateImage('idle');
+        }
+
+        function startGame() {
+            score = 0;
+            updateScore(0);
+            UI.startBtn.style.display = 'none';
+            UI.retryBtn.style.display = 'none';
+            nextRound();
+        }
+
+        function nextRound() {
+            currentState = STATE.WAITING;
+            setStatus('READY...', 'normal');
+            updateImage('idle');
+            setZonesActive(false);
+
+            // Random delay (0.3s to 1.2s)
+            const delay = 300 + Math.random() * 900;
+
+            if (timer_wait) clearTimeout(timer_wait);
+
+            timer_wait = setTimeout(() => {
+                showPrompt();
+            }, delay);
+        }
+
+        function showPrompt() {
+            currentState = STATE.PROMPT;
+
+            // Random direction
+            promptDirection = Math.random() < 0.5 ? 'left' : 'right';
+
+            setStatus(promptDirection.toUpperCase() + '!', 'accent');
+            updateImage(promptDirection);
+            setZonesActive(true);
+
+            // Time limit: max(250ms, 900ms - score*30)
+            const timeLimit = Math.max(250, 900 - score * 30);
+
+            if (timer_prompt) clearTimeout(timer_prompt);
+
+            timer_prompt = setTimeout(() => {
+                if (currentState === STATE.PROMPT) {
+                    handleGameOver('TIMEOUT');
+                }
+            }, timeLimit);
+        }
+
+        function handleInput(inputDirection) {
+            if (currentState !== STATE.PROMPT) return;
+
+            const isCorrect = (inputDirection === promptDirection);
+
+            if (isCorrect) {
+                handleCorrect();
+            } else {
+                handleGameOver('MISS');
+            }
+        }
+
+        function handleCorrect() {
+            currentState = STATE.WAITING; // Prevent double input
+            if (timer_prompt) clearTimeout(timer_prompt);
+
+            score++;
+            updateScore(score);
+            setZonesActive(false);
+            nextRound();
+        }
+
+        function handleGameOver(reason) {
+            currentState = STATE.GAMEOVER;
+            if (timer_prompt) clearTimeout(timer_prompt);
+            if (timer_wait) clearTimeout(timer_wait);
+
+            setZonesActive(false);
+            updateImage('angry');
+
+            let msg = 'GAME OVER';
+            if (reason === 'TIMEOUT') msg = 'TOO SLOW!';
+            if (reason === 'MISS') msg = 'WRONG!';
+
+            setStatus(msg, 'danger');
+            UI.retryBtn.style.display = 'inline-block';
+        }
+
+        function handleKeyInput(e) {
+            if (e.repeat) return;
+
+            const key = e.key.toLowerCase();
+
+            if ((currentState === STATE.READY || currentState === STATE.GAMEOVER) && (key === ' ' || key === 'enter')) {
+                // Optional: Start on Enter
+                return;
+            }
+
+            if (currentState === STATE.PROMPT) {
+                if (key === 'a') {
+                    handleInput('left');
+                } else if (key === 'l') {
+                    handleInput('right');
+                }
+            }
+        }
+
+        // Helper Functions
+        function updateScore(val) {
+            UI.score.textContent = val;
+        }
+
+        function setStatus(text, type) {
+            UI.status.textContent = text;
+            UI.status.style.color = type === 'danger' ? 'var(--danger-color)' :
+                type === 'accent' ? 'var(--accent-color)' :
+                    'var(--text-color)';
+        }
+
+        function updateImage(type) {
+            const emoji = ASSETS[type] || '❓';
+            UI.gomachanEmoji.textContent = emoji;
+        }
+
+        function setZonesActive(active) {
+            if (active) {
+                UI.body.classList.add('zones-active');
+                UI.tapLeft.style.pointerEvents = 'auto';
+                UI.tapRight.style.pointerEvents = 'auto';
+            } else {
+                UI.body.classList.remove('zones-active');
+                UI.tapLeft.style.pointerEvents = 'none';
+                UI.tapRight.style.pointerEvents = 'none';
+            }
+        }
+
+        // Boot
+        init();
+    </script>
+</body>
+
+</html>
